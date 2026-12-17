@@ -1,0 +1,4 @@
+# Already in the base image; pinned here because the pipeline depends on them.
+apache-airflow-providers-git==1.0.1
+apache-airflow-providers-ssh==7.0.1
+apache-airflow-providers-postgres==7.1.1

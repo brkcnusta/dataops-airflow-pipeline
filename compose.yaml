@@ -1,0 +1,157 @@
+name: dataops
+
+x-airflow: &airflow
+  build: docker/airflow
+  image: dataops-airflow:3.4.0
+  restart: unless-stopped
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__PARALLELISM: "4"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    # DAGs arrive from main already reviewed, so they start unpaused.
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?}
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_SECRET_KEY:?}
+    AIRFLOW__API__WORKERS: "1"
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?}@postgres/airflow
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # CI: the only DAG source is the main branch of the repo. No dags folder is mounted.
+    AIRFLOW__DAG_PROCESSOR__DAG_BUNDLE_CONFIG_LIST: >-
+      [{"name": "dataops-main",
+        "classpath": "airflow.providers.git.bundles.git.GitDagBundle",
+        "kwargs": {"repo_url": "${REPO_URL:?}", "tracking_ref": "${REPO_BRANCH:-main}",
+                   "subdir": "dags", "refresh_interval": 30}}]
+    AIRFLOW__DAG_PROCESSOR__BUNDLE_REFRESH_CHECK_INTERVAL: "5"
+    AIRFLOW_CONN_SPARK_CLIENT_SSH: >-
+      {"conn_type": "ssh", "host": "spark_client", "port": 22,
+       "login": "${SSH_USER:?}", "password": "${SSH_PASSWORD:?}",
+       "extra": {"no_host_key_check": true, "allow_host_key_change": true}}
+    AIRFLOW_CONN_TRAINDB: postgresql://${PG_USER:?}:${PG_PASSWORD:?}@postgres:5432/traindb
+  volumes:
+    - airflow_logs:/opt/airflow/logs
+  depends_on: &airflow-depends
+    postgres:
+      condition: service_healthy
+    airflow-init:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:?}
+      POSTGRES_DB: airflow
+      PG_USER: ${PG_USER:?}
+      PG_PASSWORD: ${PG_PASSWORD:?}
+    ports:
+      - "127.0.0.1:${PG_PORT_ON_HOST:-5435}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-traindb.sh:/docker-entrypoint-initdb.d/init-traindb.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow", "-h", "127.0.0.1"]
+      interval: 5s
+      retries: 20
+
+  airflow-init:
+    <<: *airflow
+    restart: "no"
+    user: "0:0"
+    entrypoint: /bin/bash
+    command: ["-c", "chown -R 50000:0 /opt/airflow/logs && exec /entrypoint airflow version"]
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER:?}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  airflow-apiserver:
+    <<: *airflow
+    command: api-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  airflow-scheduler:
+    <<: *airflow
+    command: scheduler
+
+  airflow-dag-processor:
+    <<: *airflow
+    command: dag-processor
+
+  # Runs the pandas application; reached only over SSH from Airflow.
+  spark_client:
+    build: docker/spark_client
+    image: dataops-spark-client:4.1.4
+    container_name: spark_client
+    restart: unless-stopped
+    environment: &job-env
+      SSH_USER: ${SSH_USER:?}
+      SSH_PASSWORD: ${SSH_PASSWORD:?}
+      REPO_URL: ${REPO_URL:?}
+      REPO_BRANCH: ${REPO_BRANCH:-main}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:?}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+      S3_BUCKET: ${S3_BUCKET:-dataops-bronze}
+      S3_KEY: ${S3_KEY:-raw/dirty_store_transactions.csv}
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_DATABASE: traindb
+      PG_USER: ${PG_USER:?}
+      PG_PASSWORD: ${PG_PASSWORD:?}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # One-off: docker compose run --rm upload-raw
+  upload-raw:
+    <<: *airflow
+    restart: "no"
+    profiles: [tools]
+    entrypoint: ["python", "/scripts/upload_raw.py"]
+    environment:
+      <<: *job-env
+    volumes:
+      - ./scripts:/scripts:ro
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on: {}
+
+  # Only if you have no RustFS yet: docker compose --profile rustfs up -d
+  rustfs:
+    image: rustfs/rustfs:latest
+    restart: unless-stopped
+    profiles: [rustfs]
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:?}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - rustfs_data:/data
+
+volumes:
+  postgres_data:
+  airflow_logs:
+  rustfs_data:
