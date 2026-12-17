@@ -1,0 +1,96 @@
+### deploy_app
+2026-12-17T07:56:38 DAG bundles loaded: dataops-main
+2026-12-17T07:56:38 Connection not found but repo_url provided, continuing without Airflow connection
+2026-12-17T07:56:38 Filling up the DagBag from /tmp/airflow/dag_bundles/dataops-main/versions/21e83159b72ed0f677cfd8add869aebb63799686/dags/dataops_pipeline.py
+2026-12-17T07:56:39 Worker startup parse complete
+2026-12-17T07:56:39 ssh_hook is not provided or invalid. Trying ssh_conn_id to create SSHHook.
+2026-12-17T07:56:39 Remote Identification Change is not verified. This won't protect against Man-In-The-Middle attacks
+2026-12-17T07:56:39 No Host Key Verification. This won't protect against Man-In-The-Middle attacks
+2026-12-17T07:56:39 Connected (version 2.0, client OpenSSH_10.0p2)
+2026-12-17T07:56:39 Authentication (password) successful!
+2026-12-17T07:56:39 Running command: # Runs on spark_client (SSHOperator template). Checks out the exact commit this DAG run is pinned to.
+set -euo pipefail
+set -a; . /etc/dataops.env; set +a
+COMMIT="21e83159b72ed0f677cfd8add869aebb63799686"
+REPO=/opt/dataops/repo
+VENV=/opt/dataops/venv
+
+[ -d "$REPO/.git" ] || git clone --quiet --branch "$REPO_BRANCH" "$REPO_URL" "$REPO"
+cd "$REPO"
+git remote set-url origin "$REPO_URL"
+git fetch --quiet --prune origin
+git merge-base --is-ancestor "$COMMIT" "origin/$REPO_BRANCH" || { echo "$COMMIT is not on $REPO_BRANCH"; exit 1; }
+git checkout --quiet --force --detach "$COMMIT"
+git clean -fdq
+
+[ -x "$VENV/bin/python" ] || python3 -m venv --system-site-packages "$VENV"
+"$VENV/bin/pip" install --quiet --disable-pip-version-check -r app/requirements.txt
+echo "deployed: $(git log -1 --format='%h %cI %s')"
+2026-12-17T07:56:46 deployed: 21e8315 2026-12-17T10:56:27+03:00 Merge pull request #1 from brkcnusta/dev
+2026-12-17T07:56:47 Pushing xcom
+### clean_and_load
+2026-12-17T07:56:48 DAG bundles loaded: dataops-main
+2026-12-17T07:56:48 Connection not found but repo_url provided, continuing without Airflow connection
+2026-12-17T07:56:48 Filling up the DagBag from /tmp/airflow/dag_bundles/dataops-main/versions/21e83159b72ed0f677cfd8add869aebb63799686/dags/dataops_pipeline.py
+2026-12-17T07:56:48 Worker startup parse complete
+2026-12-17T07:56:48 ssh_hook is not provided or invalid. Trying ssh_conn_id to create SSHHook.
+2026-12-17T07:56:48 Remote Identification Change is not verified. This won't protect against Man-In-The-Middle attacks
+2026-12-17T07:56:48 No Host Key Verification. This won't protect against Man-In-The-Middle attacks
+2026-12-17T07:56:48 Connected (version 2.0, client OpenSSH_10.0p2)
+2026-12-17T07:56:48 Authentication (password) successful!
+2026-12-17T07:56:48 Running command: # Runs on spark_client (SSHOperator template).
+set -euo pipefail
+set -a; . /etc/dataops.env; set +a
+cd /opt/dataops/repo
+exec /opt/dataops/venv/bin/python app/clean_transactions.py --commit "21e83159b72ed0f677cfd8add869aebb63799686"
+2026-12-17T07:56:49 2026-12-17 07:56:49,759 INFO running commit 21e83159b72ed0f677cfd8add869aebb63799686
+2026-12-17T07:56:50 2026-12-17 07:56:50,060 INFO reading s3://dataops-bronze/raw/dirty_store_transactions.csv
+2026-12-17T07:56:50 2026-12-17 07:56:50,593 INFO rows_read                          37853
+2026-12-17T07:56:50 2026-12-17 07:56:50,593 INFO missing_values_in_source           0
+2026-12-17T07:56:50 2026-12-17 07:56:50,593 INFO store_location_fixed               18612
+2026-12-17T07:56:50 2026-12-17 07:56:50,593 INFO product_category_fixed             0
+2026-12-17T07:56:50 2026-12-17 07:56:50,593 INFO product_id_fixed                   18552
+2026-12-17T07:56:50 2026-12-17 07:56:50,593 INFO missing_values_recovered           0
+2026-12-17T07:56:50 2026-12-17 07:56:50,593 INFO store_location_set_to_unknown      0
+2026-12-17T07:56:50 2026-12-17 07:56:50,593 INFO product_category_set_to_unknown    0
+2026-12-17T07:56:50 2026-12-17 07:56:50,593 INFO rejected_incomplete                0
+2026-12-17T07:56:50 2026-12-17 07:56:50,593 INFO rejected_invalid_amounts           0
+2026-12-17T07:56:50 2026-12-17 07:56:50,593 INFO duplicates_removed                 31912
+2026-12-17T07:56:50 2026-12-17 07:56:50,593 INFO key_conflicts_removed              0
+2026-12-17T07:56:50 2026-12-17 07:56:50,593 INFO rows_clean                         5941
+2026-12-17T07:56:50 2026-12-17 07:56:50,947 INFO loaded 5941 rows into traindb.public.clean_data_transactions
+2026-12-17T07:56:51 Pushing xcom
+### check_quality
+2026-12-17T07:56:52 DAG bundles loaded: dataops-main
+2026-12-17T07:56:52 Connection not found but repo_url provided, continuing without Airflow connection
+2026-12-17T07:56:52 Filling up the DagBag from /tmp/airflow/dag_bundles/dataops-main/versions/21e83159b72ed0f677cfd8add869aebb63799686/dags/dataops_pipeline.py
+2026-12-17T07:56:52 Worker startup parse complete
+2026-12-17T07:56:52 Running statement: SELECT check_name, check_result FROM (
+    SELECT 'has_rows' AS check_name, MIN(has_rows) AS check_result
+    FROM (SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END AS has_rows
+          FROM public.clean_data_transactions ) AS sq
+    UNION ALL
+    SELECT 'no_duplicate_rows' AS check_name, MIN(no_duplicate_rows) AS check_result
+    FROM (SELECT CASE WHEN COUNT(*) = COUNT(DISTINCT (store_id, product_id, date)) THEN 1 ELSE 0 END AS no_duplicate_rows
+          FROM public.clean_data_transactions ) AS sq
+    UNION ALL
+    SELECT 'locations_are_clean' AS check_name, MIN(locations_are_clean) AS check_result
+    FROM (SELECT CASE WHEN BOOL_AND(store_location ~ '^[A-Za-z]+( [A-Za-z]+)*$') THEN 1 ELSE 0 END AS locations_are_clean
+          FROM public.clean_data_transactions ) AS sq
+    UNION ALL
+    SELECT 'product_ids_have_8_digits' AS check_name, MIN(product_ids_have_8_digits) AS check_result
+    FROM (SELECT CASE WHEN MIN(product_id) >= 10000000 AND MAX(product_id) <= 99999999 THEN 1 ELSE 0 END AS product_ids_have_8_digits
+          FROM public.clean_data_transactions ) AS sq
+    UNION ALL
+    SELECT 'one_location_per_store' AS check_name, MIN(one_location_per_store) AS check_result
+    FROM (SELECT CASE WHEN COUNT(DISTINCT store_id) = COUNT(DISTINCT (store_id, store_location)) THEN 1 ELSE 0 END AS one_location_per_store
+          FROM public.clean_data_transactions ) AS sq
+    UNION ALL
+    SELECT 'prices_add_up' AS check_name, MIN(prices_add_up) AS check_result
+    FROM (SELECT CASE WHEN MAX(ABS(mrp - discount - sp)) <= 0.01 THEN 1 ELSE 0 END AS prices_add_up
+          FROM public.clean_data_transactions ) AS sq
+    ) AS check_table, parameters: None
+2026-12-17T07:56:54 Rows affected: 6
+2026-12-17T07:56:54 Record:
+[('has_rows', 1), ('no_duplicate_rows', 1), ('locations_are_clean', 1), ('product_ids_have_8_digits', 1), ('one_location_per_store', 1), ('prices_add_up', 1)]
+2026-12-17T07:56:54 All tests have passed

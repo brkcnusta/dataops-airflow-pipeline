@@ -1,0 +1,24 @@
+1. Rows, and the commit that loaded them
+ rows |                          loaded_by                           
+------+--------------------------------------------------------------
+ 5941 | full load by commit 21e83159b72ed0f677cfd8add869aebb63799686
+
+2. Every count below must be 0
+ duplicate_keys | rows_with_null | dirty_locations | bad_product_ids | wrong_prices 
+----------------+----------------+-----------------+-----------------+--------------
+              0 |              0 |               0 |               0 |            0
+
+3. Locations
+ store_location | stores | rows |  sales   
+----------------+--------+------+----------
+ Denver         |     29 | 1091 | 56800.42
+ Houston        |     28 | 1055 | 55467.40
+ Miami          |     31 | 1209 | 61882.56
+ New York       |     31 | 1152 | 59346.27
+ Washington     |     36 | 1434 | 75133.02
+
+4. Fingerprint of the whole content: equal before and after a rerun
+           content_md5            
+----------------------------------
+ 5d0297a198cd4d6e1ca743298b1f5810
+
