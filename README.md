@@ -48,6 +48,8 @@ latest code, the result is the same.
 | `app/clean_transactions.py` | The cleaning and loading job |
 | `tests/` | Unit tests for the cleaning rules |
 | `scripts/upload_raw.py` | Downloads the dataset and uploads it to the bronze bucket |
+| `scripts/quality_report.sql` | Quality report on the loaded table |
+| `docs/` | Logs, reports and screenshots of real runs |
 | `compose.yaml`, `docker/` | Airflow, PostgreSQL, `spark_client`, and an optional RustFS |
 | `.env.example` | Every setting. The real `.env` is git-ignored |
 
@@ -113,3 +115,25 @@ running it again gives the same rows and readers never see a half-loaded table.
 
 **Left as it is.** 68 product IDs appear under more than one category in different stores. The file does not
 say which category is right, so they are not changed.
+
+## Evidence
+
+Recorded on 17 December 2026, when [pull request 1](https://github.com/brkcnusta/dataops-airflow-pipeline/pull/1)
+was merged. Times are UTC in the files and UTC+3 in the screenshots.
+
+| Step | Result | Proof |
+|---|---|---|
+| Merge to `main` | 07:56:28, commit `21e8315` | [PR screenshot](docs/screenshots/04_pull_request.png) |
+| Airflow starts the pipeline by itself | 07:56:38, run `main__21e8315…`, finished in 17 s | [Run screenshot](docs/screenshots/02_pipeline_run.png) |
+| The same commit is not started again | The next trigger runs were skipped | [Trigger screenshot](docs/screenshots/03_cd_trigger.png) |
+| Deploy, clean, load, check | 37,853 read, 31,912 duplicates removed, 5,941 loaded, 6 of 6 checks passed | [Task logs](docs/evidence/01_pipeline_run_after_merge.log) |
+| Quality of the loaded table | No duplicate keys, nulls, dirty locations, bad IDs or wrong prices | [Report](docs/evidence/02_quality_after_merge.txt) |
+| Second run | Same 5,941 rows, same content fingerprint | [Report](docs/evidence/03_quality_after_rerun.txt), [run list](docs/evidence/04_dag_runs.txt) |
+
+The reports come from `scripts/quality_report.sql`:
+
+```bash
+docker compose exec -T postgres psql -U airflow -d traindb < scripts/quality_report.sql
+```
+
+![The pipeline run that the merge started](docs/screenshots/02_pipeline_run.png)
