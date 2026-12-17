@@ -96,7 +96,7 @@ pytest
 | Dates as text | all rows | Store as `date` |
 | Missing values | 0 | See below |
 
-**Why the letter in `PRODUCT_ID` is noise.** The suffixes are spread evenly over 32 neighbouring
+**Why the letter in `PRODUCT_ID` is noise.** The suffixes are spread fairly evenly over 32 neighbouring
 characters, `A` to `Z` and then ``[ \ ] ^ _ ` ``. That is what a random ASCII character (65 to 96) looks
 like, not a product code. No 8-digit ID occurs with two different suffixes, so removing them merges nothing.
 
